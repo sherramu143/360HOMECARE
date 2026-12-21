@@ -1,0 +1,52 @@
+import { NotFoundError } from '../../utils/errors.js';
+import type { AuthUser } from '../../utils/security.js';
+import type { StateService } from '../state/state.service.js';
+import type { QuotesRepository } from './quotes.repository.js';
+
+export class QuotesService {
+  constructor(
+    private readonly repo: QuotesRepository,
+    private readonly state: StateService
+  ) {}
+
+  async createQuoteRequest(
+    actor: AuthUser,
+    input: {
+      serviceId: string;
+      preferredSlot: string;
+      address: string;
+    }
+  ) {
+    const quote = await this.repo.createQuoteRequest(actor.sub, input);
+    const state = await this.state.getState(actor);
+    return { quote, state };
+  }
+
+  async acceptOffer(actor: AuthUser, quoteId: string, offerId: string) {
+    const booking = await this.repo.acceptOffer(
+      quoteId,
+      offerId,
+      actor.sub,
+      actor.role === 'admin'
+    );
+    if (!booking) throw new NotFoundError('Quote or offer not found');
+    const state = await this.state.getState(actor);
+    return { booking, state };
+  }
+
+  async submitPartnerOffer(
+    actor: AuthUser,
+    quoteId: string,
+    input: {
+      technicianId: string;
+      estimatedPrice: number;
+      etaText: string;
+      note: string;
+    }
+  ) {
+    const offer = await this.repo.submitPartnerOffer(quoteId, input);
+    if (!offer) throw new NotFoundError('Open quote or technician not found');
+    const state = await this.state.getState(actor);
+    return { offer, state };
+  }
+}

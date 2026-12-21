@@ -1,0 +1,142 @@
+import type { DbClient } from '../../config/database.js';
+
+export interface ProductOrderItem {
+  productId: string;
+  name: string;
+  unitPrice: number;
+  quantity: number;
+}
+
+export interface ProductOrder {
+  id: string;
+  businessId: string;
+  businessName: string;
+  address: string;
+  paymentMethod: string;
+  subtotal: number;
+  deliveryFee: number;
+  totalAmount: number;
+  status: string;
+  createdAt: number;
+  items: ProductOrderItem[];
+}
+
+export class OrdersRepository {
+  constructor(private readonly db: DbClient) {}
+
+  async createOrder(input: {
+    userPhone: string;
+    address: string;
+    paymentMethod: string;
+    items: { productId: string; quantity: number }[];
+  }): Promise<ProductOrder | null> {
+    if (!input.items.length) return null;
+
+    let subtotal = 0;
+    let businessId = 'biz-home-1';
+    let businessName = 'Nearby360 Local Store';
+    const resolvedItems: ProductOrderItem[] = [];
+
+    for (const item of input.items) {
+      const { rows } = await this.db.query(
+        `SELECT p.*, b.name AS biz_name
+         FROM products p
+         JOIN businesses b ON b.id = p.business_id
+         WHERE p.id = $1`,
+        [item.productId]
+      );
+      const prod = rows[0];
+      if (!prod) return null;
+      const unitPrice = Number(prod.price);
+      subtotal += unitPrice * item.quantity;
+      businessId = String(prod.business_id);
+      businessName = String(prod.biz_name);
+      resolvedItems.push({
+        productId: String(prod.id),
+        name: String(prod.name),
+        unitPrice,
+        quantity: item.quantity,
+      });
+    }
+
+    const deliveryFee = subtotal >= 500 ? 0 : 29;
+    const totalAmount = subtotal + deliveryFee;
+    const orderId = `ORD-${Math.floor(10000 + Math.random() * 89999)}`;
+
+    return this.db.withTransaction(async (tx) => {
+      const { rows } = await tx.query<{ created_at_ms: string }>(
+        `INSERT INTO orders (
+          id, user_phone, business_id, business_name, address, payment_method,
+          subtotal, delivery_fee, total_amount, status
+        ) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,'confirmed')
+        RETURNING (EXTRACT(EPOCH FROM created_at) * 1000)::bigint AS created_at_ms`,
+        [
+          orderId,
+          input.userPhone,
+          businessId,
+          businessName,
+          input.address.trim(),
+          input.paymentMethod,
+          subtotal,
+          deliveryFee,
+          totalAmount,
+        ]
+      );
+
+      for (let idx = 0; idx < resolvedItems.length; idx++) {
+        const ri = resolvedItems[idx];
+        await tx.query(
+          `INSERT INTO order_items (
+            id, order_id, product_id, product_name_snapshot, unit_price_snapshot, quantity
+          ) VALUES ($1,$2,$3,$4,$5,$6)`,
+          [`${orderId}-${idx}`, orderId, ri.productId, ri.name, ri.unitPrice, ri.quantity]
+        );
+      }
+
+      return {
+        id: orderId,
+        businessId,
+        businessName,
+        address: input.address.trim(),
+        paymentMethod: input.paymentMethod,
+        subtotal,
+        deliveryFee,
+        totalAmount,
+        status: 'confirmed',
+        createdAt: Number(rows[0]?.created_at_ms ?? Date.now()),
+        items: resolvedItems,
+      };
+    });
+  }
+
+  async listOrders(): Promise<ProductOrder[]> {
+    const [ordersRes, itemsRes] = await Promise.all([
+      this.db.query(
+        `SELECT *, (EXTRACT(EPOCH FROM created_at) * 1000)::bigint AS created_at_ms
+         FROM orders ORDER BY created_at DESC`
+      ),
+      this.db.query('SELECT * FROM order_items'),
+    ]);
+
+    return ordersRes.rows.map((o) => ({
+      id: String(o.id),
+      businessId: String(o.business_id),
+      businessName: String(o.business_name),
+      address: String(o.address),
+      paymentMethod: String(o.payment_method),
+      subtotal: Number(o.subtotal),
+      deliveryFee: Number(o.delivery_fee),
+      totalAmount: Number(o.total_amount),
+      status: String(o.status),
+      createdAt: Number(o.created_at_ms),
+      items: itemsRes.rows
+        .filter((i) => i.order_id === o.id)
+        .map((i) => ({
+          productId: String(i.product_id),
+          name: String(i.product_name_snapshot),
+          unitPrice: Number(i.unit_price_snapshot),
+          quantity: Number(i.quantity),
+        })),
+    }));
+  }
+}
