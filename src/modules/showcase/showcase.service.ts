@@ -9,6 +9,19 @@ export class ShowcaseService {
     private readonly audit: AuditService
   ) {}
 
+  async listMyPosts(
+    actor: AuthUser,
+    filters?: {
+      category?: string;
+    }
+  ) {
+    const posts = await this.repo.list({
+      authorPhone: actor.phone,
+      category: filters?.category,
+    });
+    return { posts };
+  }
+
   async listPosts(filters?: {
     category?: string;
     businessId?: string;

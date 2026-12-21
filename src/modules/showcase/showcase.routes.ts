@@ -7,6 +7,16 @@ export function createShowcaseRouter(service: ShowcaseService): Router {
   const router = Router();
 
   router.get(
+    '/showcase/me',
+    asyncHandler(async (req, res) => {
+      const category =
+        typeof req.query.category === 'string' ? req.query.category : undefined;
+      const result = await service.listMyPosts(req.user!, { category });
+      res.json(result);
+    })
+  );
+
+  router.get(
     '/showcase',
     asyncHandler(async (req, res) => {
       const filters = {
