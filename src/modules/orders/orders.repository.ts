@@ -109,11 +109,27 @@ export class OrdersRepository {
     });
   }
 
-  async listOrders(): Promise<ProductOrder[]> {
+  async listOrders(filters?: {
+    userPhone?: string;
+    businessId?: string;
+  }): Promise<ProductOrder[]> {
+    const clauses: string[] = [];
+    const params: unknown[] = [];
+    if (filters?.userPhone) {
+      const digits = filters.userPhone.replace(/\D/g, '').slice(-10);
+      params.push(digits);
+      clauses.push(`RIGHT(REGEXP_REPLACE(user_phone, '\\D', '', 'g'), 10) = $${params.length}`);
+    }
+    if (filters?.businessId) {
+      params.push(filters.businessId);
+      clauses.push(`business_id = $${params.length}`);
+    }
+    const where = clauses.length > 0 ? ` WHERE ${clauses.join(' AND ')}` : '';
     const [ordersRes, itemsRes] = await Promise.all([
       this.db.query(
         `SELECT *, (EXTRACT(EPOCH FROM created_at) * 1000)::bigint AS created_at_ms
-         FROM orders ORDER BY created_at DESC`
+         FROM orders${where} ORDER BY created_at DESC`,
+        params
       ),
       this.db.query('SELECT * FROM order_items'),
     ]);
@@ -138,5 +154,59 @@ export class OrdersRepository {
           quantity: Number(i.quantity),
         })),
     }));
+  }
+
+  async findBusinessIdByOwner(
+    ownerUserId: string,
+    ownerPhone: string
+  ): Promise<string | null> {
+    const digits = ownerPhone.replace(/\D/g, '').slice(-10);
+    const { rows } = await this.db.query<{ id: string }>(
+      `SELECT id FROM businesses
+       WHERE owner_user_id = $1
+          OR RIGHT(REGEXP_REPLACE(phone, '\\D', '', 'g'), 10) = $2
+       ORDER BY created_at DESC
+       LIMIT 1`,
+      [ownerUserId, digits]
+    );
+    return rows[0]?.id ?? null;
+  }
+
+  async findOrderById(id: string): Promise<{ id: string; businessId: string } | null> {
+    const { rows } = await this.db.query<{ id: string; business_id: string }>(
+      'SELECT id, business_id FROM orders WHERE id = $1',
+      [id]
+    );
+    if (!rows[0]) return null;
+    return { id: rows[0].id, businessId: rows[0].business_id };
+  }
+
+  async updateOrderStatus(id: string, status: string): Promise<ProductOrder | null> {
+    const { rows } = await this.db.query(
+      `UPDATE orders SET status = $1 WHERE id = $2
+       RETURNING *, (EXTRACT(EPOCH FROM created_at) * 1000)::bigint AS created_at_ms`,
+      [status, id]
+    );
+    const o = rows[0];
+    if (!o) return null;
+    const itemsRes = await this.db.query('SELECT * FROM order_items WHERE order_id = $1', [id]);
+    return {
+      id: String(o.id),
+      businessId: String(o.business_id),
+      businessName: String(o.business_name),
+      address: String(o.address),
+      paymentMethod: String(o.payment_method),
+      subtotal: Number(o.subtotal),
+      deliveryFee: Number(o.delivery_fee),
+      totalAmount: Number(o.total_amount),
+      status: String(o.status),
+      createdAt: Number(o.created_at_ms),
+      items: itemsRes.rows.map((i) => ({
+        productId: String(i.product_id),
+        name: String(i.product_name_snapshot),
+        unitPrice: Number(i.unit_price_snapshot),
+        quantity: Number(i.quantity),
+      })),
+    };
   }
 }

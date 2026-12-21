@@ -12,3 +12,7 @@ export const createOrderSchema = z.object({
     )
     .min(1),
 });
+
+export const updateOrderStatusSchema = z.object({
+  status: z.enum(['confirmed', 'packed', 'out_for_delivery', 'delivered', 'cancelled']),
+});

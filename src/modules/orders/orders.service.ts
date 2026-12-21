@@ -1,4 +1,4 @@
-import { BadRequestError } from '../../utils/errors.js';
+import { BadRequestError, ForbiddenError, NotFoundError } from '../../utils/errors.js';
 import type { AuthUser } from '../../utils/security.js';
 import type { AuditService } from '../audit/audit.service.js';
 import type { OrdersRepository } from './orders.repository.js';
@@ -9,9 +9,41 @@ export class OrdersService {
     private readonly audit: AuditService
   ) {}
 
-  async listOrders() {
-    const orders = await this.repo.listOrders();
+  async listOrders(actor?: AuthUser) {
+    if (!actor || actor.role === 'admin') {
+      const orders = await this.repo.listOrders();
+      return { orders };
+    }
+    const orders = await this.repo.listOrders({ userPhone: actor.phone });
     return { orders };
+  }
+
+  async listMyBusinessOrders(actor: AuthUser) {
+    const businessId = await this.repo.findBusinessIdByOwner(actor.sub, actor.phone);
+    if (!businessId) {
+      return { orders: [] };
+    }
+    const orders = await this.repo.listOrders({ businessId });
+    return { orders };
+  }
+
+  async updateOrderStatus(actor: AuthUser, orderId: string, status: string) {
+    const orderMeta = await this.repo.findOrderById(orderId);
+    if (!orderMeta) {
+      throw new NotFoundError('Order not found');
+    }
+    if (actor.role !== 'admin') {
+      const myBizId = await this.repo.findBusinessIdByOwner(actor.sub, actor.phone);
+      if (!myBizId || myBizId !== orderMeta.businessId) {
+        throw new ForbiddenError('Not authorized to update this order');
+      }
+    }
+    const updated = await this.repo.updateOrderStatus(orderId, status);
+    if (!updated) {
+      throw new NotFoundError('Order not found');
+    }
+    await this.audit.log(actor.phone, actor.role, 'ORDER_STATUS_UPDATED', orderId, status);
+    return { order: updated };
   }
 
   async createOrder(
@@ -38,7 +70,7 @@ export class OrdersService {
       `Total Rs ${order.totalAmount}`
     );
 
-    const orders = await this.repo.listOrders();
+    const orders = await this.repo.listOrders({ userPhone: actor.phone });
     return { order, orders };
   }
 }
