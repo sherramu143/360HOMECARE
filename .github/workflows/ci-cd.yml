@@ -31,6 +31,8 @@ jobs:
         run: npm run typecheck
 
       - name: Run integration tests (PostgreSQL PGlite)
+        env:
+          SEED_DEMO_DATA: "true"
         run: npm test
 
       - name: Build production bundle
@@ -95,6 +97,7 @@ jobs:
               \"cd ${APP_DIR}\",
               \"npm ci --omit=dev\",
               \"if [ -f .env ] && [ -f src/db/migrations/002_user_isolation.sql ]; then DB_URL=\$(grep '^DATABASE_URL=' .env | cut -d= -f2-); [ -n \\\"\$DB_URL\\\" ] && psql \\\"\$DB_URL\\\" -f src/db/migrations/002_user_isolation.sql; fi\",
+              \"if [ -f .env ] && [ -f src/db/migrations/003_remove_mock_seed_data.sql ]; then DB_URL=\$(grep '^DATABASE_URL=' .env | cut -d= -f2-); [ -n \\\"\$DB_URL\\\" ] && psql \\\"\$DB_URL\\\" -f src/db/migrations/003_remove_mock_seed_data.sql; fi\",
               \"chown -R ubuntu:ubuntu ${APP_DIR}\",
               \"su - ubuntu -c 'cd ${APP_DIR} && (pm2 restart nearby360-api || pm2 start dist/server.js --name nearby360-api)'\",
               \"sleep 3\",

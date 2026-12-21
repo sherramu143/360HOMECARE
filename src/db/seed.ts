@@ -130,7 +130,11 @@ export async function seedDatabase(db: DbClient): Promise<void> {
     }
   }
 
-  // 3. Local Businesses & Products
+  // 3. Demo Local Businesses, Products, Messages, Ledger & Showcase
+  // Only seeded in tests or when SEED_DEMO_DATA=true (never in production)
+  const shouldSeedDemo =
+    process.env.SEED_DEMO_DATA === 'true' || process.env.NODE_ENV === 'test';
+  if (shouldSeedDemo) {
   const businesses = [
     ['biz-home-1', 'Sri Sai Home Services & Spares', 'Home Services', '+91 98480 31001', 'KPHB Phase 3', 0.8, 4.9, 418, '8:00 AM – 9:30 PM', 'XXXX-XXXX-3101'],
     ['biz-home-2', 'Kukatpally AC & Cooling Care', 'Home Services', '+91 98480 31002', 'Kukatpally Y-Junction', 1.3, 4.8, 295, '8:30 AM – 9:00 PM', 'XXXX-XXXX-3102'],
@@ -213,6 +217,7 @@ export async function seedDatabase(db: DbClient): Promise<void> {
         s
       );
     }
+  }
   }
 
   // 7. Catalog Tables (Service Categories, Services, 27 Service Groups, Care Plans, Marketplace Categories)
