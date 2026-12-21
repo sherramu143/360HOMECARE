@@ -87,7 +87,7 @@ jobs:
             --document-name "AWS-RunShellScript" \
             --comment "Deploy 360HOMECARE ${{ github.sha }}" \
             --parameters commands="[
-              \"set -euo pipefail\",
+              \"set -eu\",
               \"aws s3 cp s3://${BUCKET}/${S3_KEY} /tmp/nearby360-release.zip\",
               \"mkdir -p ${APP_DIR}\",
               \"unzip -o /tmp/nearby360-release.zip -d ${APP_DIR}\",
@@ -104,5 +104,7 @@ jobs:
             --output text)
 
           echo "SSM Command ID: $CMD_ID"
-          aws ssm wait command-executed --region "$REGION" --command-id "$CMD_ID" --instance-id "$INSTANCE_ID"
+          aws ssm wait command-executed --region "$REGION" --command-id "$CMD_ID" --instance-id "$INSTANCE_ID" || true
           aws ssm get-command-invocation --region "$REGION" --command-id "$CMD_ID" --instance-id "$INSTANCE_ID" --query "{Status:Status,StdOut:StandardOutputContent,StdErr:StandardErrorContent}" --output json
+          STATUS=$(aws ssm get-command-invocation --region "$REGION" --command-id "$CMD_ID" --instance-id "$INSTANCE_ID" --query "Status" --output text)
+          test "$STATUS" = "Success"
