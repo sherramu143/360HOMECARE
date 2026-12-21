@@ -239,6 +239,7 @@ export async function seedDatabase(db: DbClient): Promise<void> {
     );
   }
 
+  if (shouldSeedDemo) {
   for (let i = 0; i < SERVICES_CATALOG.length; i++) {
     const s = SERVICES_CATALOG[i];
     await db.query(
@@ -275,6 +276,7 @@ export async function seedDatabase(db: DbClient): Promise<void> {
         i,
       ]
     );
+  }
   }
 
   for (let i = 0; i < SERVICE_GROUPS_CATALOG.length; i++) {
