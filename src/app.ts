@@ -168,7 +168,7 @@ export function createApp(db: DbClient, options: CreateAppOptions = {}): Express
   app.use('/api', createAppliancesRouter(appliancesService));
   app.use('/api', createPartnersRouter(partnersService, payoutLimiter));
   app.use('/api', createPaymentsRouter(paymentsService));
-  app.use('/api', createBusinessesRouter(businessesRepo));
+  app.use('/api', createBusinessesRouter(businessesRepo, auditService));
   app.use('/api', createOrdersRouter(ordersService));
   app.use('/api', createChatRouter(chatService));
   app.use('/api', createUploadsRouter(uploadsService));

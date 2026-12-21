@@ -893,4 +893,95 @@ describe('Nearby360 Modular PostgreSQL Backend API', () => {
     assert.equal(stateB.profile.phone, '+91 76800 99774');
     assert.equal(stateB.appliances.length, 1);
   });
+
+  it('registers local business with KYC pending, hides until admin approves, and adds products', async () => {
+    const ownerToken = await loginAs('9848011223', 'partner');
+
+    const regRes = await fetch(`${baseUrl}/api/businesses/register`, {
+      method: 'POST',
+      headers: authHeaders(ownerToken),
+      body: JSON.stringify({
+        name: 'Sri Laxmi Electricals & Hardware',
+        category: 'Shops & Repairs',
+        phone: '+91 98480 11223',
+        area: 'KPHB Phase 2, Hyderabad',
+        openHours: '9:00 AM - 9:00 PM',
+        govIdType: 'aadhaar',
+        idProofNumber: '123456789012',
+        govIdDocUri: 'data:image/jpeg;base64,/9j/4AAQSkZJRg==',
+        govIdDocName: 'shop_aadhaar.jpg',
+      }),
+    });
+    assert.equal(regRes.status, 201);
+    const { business } = (await regRes.json()) as {
+      business: { id: string; kycStatus: string; verified: boolean };
+    };
+    assert.equal(business.kycStatus, 'pending');
+    assert.equal(business.verified, false);
+
+    // Owner sees their own shop via /businesses/me
+    const meRes = await fetch(`${baseUrl}/api/businesses/me`, {
+      headers: authHeaders(ownerToken),
+    });
+    assert.equal(meRes.status, 200);
+    const meData = (await meRes.json()) as { business: { id: string } };
+    assert.equal(meData.business.id, business.id);
+
+    // Hidden from customer list until admin approves KYC
+    const listBefore = (await (
+      await fetch(`${baseUrl}/api/businesses`, {
+        headers: authHeaders(customerToken),
+      })
+    ).json()) as { businesses: { id: string }[] };
+    assert.equal(
+      listBefore.businesses.some((b) => b.id === business.id),
+      false
+    );
+
+    // Admin approves shop KYC
+    const approveRes = await fetch(
+      `${baseUrl}/api/admin/businesses/${business.id}/kyc`,
+      {
+        method: 'PATCH',
+        headers: authHeaders(adminToken),
+        body: JSON.stringify({ status: 'approved' }),
+      }
+    );
+    assert.equal(approveRes.status, 200);
+
+    // Owner adds real product to shop
+    const prodRes = await fetch(
+      `${baseUrl}/api/businesses/${business.id}/products`,
+      {
+        method: 'POST',
+        headers: authHeaders(ownerToken),
+        body: JSON.stringify({
+          name: 'Philips 9W LED Bulb Pack (4)',
+          price: 349,
+          mrp: 499,
+          stock: 30,
+          description: 'Warm white energy saving LED pack',
+        }),
+      }
+    );
+    assert.equal(prodRes.status, 201);
+
+    // Now visible to customers with product attached
+    const listAfter = (await (
+      await fetch(`${baseUrl}/api/businesses`, {
+        headers: authHeaders(customerToken),
+      })
+    ).json()) as {
+      businesses: { id: string; verified: boolean }[];
+      products: { businessId: string; name: string }[];
+    };
+    const foundBiz = listAfter.businesses.find((b) => b.id === business.id);
+    assert.ok(foundBiz);
+    assert.equal(foundBiz.verified, true);
+    assert.ok(
+      listAfter.products.some(
+        (p) => p.businessId === business.id && p.name.includes('Philips')
+      )
+    );
+  });
 });
