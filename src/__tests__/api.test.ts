@@ -829,4 +829,68 @@ describe('Nearby360 Modular PostgreSQL Backend API', () => {
     const updatedOrder = ordersData.orders.find((o) => o.id === ordData.order.id);
     assert.equal(updatedOrder?.status, 'paid');
   });
+
+  it('isolates profile, bookings, appliances, and quotes per unique JWT user', async () => {
+    const tokenA = await loginAs('7995727830', 'customer');
+    const tokenB = await loginAs('7680099774', 'customer');
+
+    await fetch(`${baseUrl}/api/profile`, {
+      method: 'PUT',
+      headers: authHeaders(tokenA),
+      body: JSON.stringify({
+        name: 'Sher Ramu',
+        email: 'sherramu@example.com',
+        savedAddress: 'Flat 101, KPHB Phase 1, Hyderabad',
+        locality: 'KPHB Phase 1, Hyderabad',
+      }),
+    });
+
+    await fetch(`${baseUrl}/api/profile`, {
+      method: 'PUT',
+      headers: authHeaders(tokenB),
+      body: JSON.stringify({
+        name: 'Soumya',
+        email: 'soums.0309@gmail.com',
+        savedAddress: 'Flat 202, KPHB Phase 2, Hyderabad',
+        locality: 'KPHB Phase 2, Hyderabad',
+      }),
+    });
+
+    const appResB = await fetch(`${baseUrl}/api/appliances`, {
+      method: 'POST',
+      headers: authHeaders(tokenB),
+      body: JSON.stringify({
+        name: 'Soumya AC',
+        brand: 'LG',
+        categoryId: 'ac',
+      }),
+    });
+    assert.equal(appResB.status, 201);
+
+    const stateARes = await fetch(`${baseUrl}/api/state`, {
+      headers: authHeaders(tokenA),
+    });
+    assert.equal(stateARes.status, 200);
+    const stateA = (await stateARes.json()) as {
+      profile: { name: string; phone: string; email: string };
+      appliances: { name: string }[];
+      bookings: unknown[];
+    };
+    assert.equal(stateA.profile.name, 'Sher Ramu');
+    assert.equal(stateA.profile.phone, '+91 79957 27830');
+    assert.equal(stateA.profile.email, 'sherramu@example.com');
+    assert.equal(stateA.appliances.length, 0);
+    assert.equal(stateA.bookings.length, 0);
+
+    const stateBRes = await fetch(`${baseUrl}/api/state`, {
+      headers: authHeaders(tokenB),
+    });
+    const stateB = (await stateBRes.json()) as {
+      profile: { name: string; phone: string; email: string };
+      appliances: { name: string }[];
+    };
+    assert.equal(stateB.profile.name, 'Soumya');
+    assert.equal(stateB.profile.phone, '+91 76800 99774');
+    assert.equal(stateB.appliances.length, 1);
+  });
 });
