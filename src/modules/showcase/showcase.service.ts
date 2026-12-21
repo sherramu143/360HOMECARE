@@ -41,16 +41,20 @@ export class ShowcaseService {
       businessName: string;
       category: string;
       area: string;
-      title: string;
-      caption: string;
+      title?: string;
+      caption?: string;
       mediaType: 'image' | 'video';
       mediaUri: string;
       startingPrice: number;
       serviceId: string;
     }
   ) {
+    const cleanCaption = (input.caption ?? '').trim();
+    const cleanTitle = (input.title ?? '').trim() || input.category.trim();
     const post = await this.repo.create({
       ...input,
+      title: cleanTitle,
+      caption: cleanCaption,
       authorPhone: actor.phone,
     });
     await this.audit.log(
