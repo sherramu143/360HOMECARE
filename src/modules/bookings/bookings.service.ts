@@ -54,7 +54,12 @@ export class BookingsService {
     actor: AuthUser,
     id: string
   ): Promise<{ booking: BookingRecord; state: Record<string, unknown> }> {
-    const updated = await this.repo.cancel(id, actor.sub, actor.role === 'admin');
+    const updated = await this.repo.cancel(
+      id,
+      actor.sub,
+      actor.role === 'admin',
+      actor.phone
+    );
     if (!updated) {
       throw new BadRequestError('Booking not found or cannot be cancelled at this stage');
     }

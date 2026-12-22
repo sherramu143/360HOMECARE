@@ -210,10 +210,19 @@ export class BookingsRepository {
     });
   }
 
-  async cancel(id: string, userId: string, isAdmin: boolean): Promise<BookingRecord | null> {
+  async cancel(
+    id: string,
+    userId: string,
+    isAdmin: boolean,
+    actorPhone?: string
+  ): Promise<BookingRecord | null> {
     const row = await this.findById(id);
     if (!row) return null;
-    if (!isAdmin && row.user_id !== userId) return null;
+    const actorDigits = (actorPhone ?? '').replace(/\D/g, '').slice(-10);
+    const techDigits = String(row.technician_phone ?? '').replace(/\D/g, '').slice(-10);
+    const isAssignedPartner =
+      actorDigits.length === 10 && techDigits.length === 10 && actorDigits === techDigits;
+    if (!isAdmin && row.user_id !== userId && !isAssignedPartner) return null;
     if (row.status !== 'confirmed' && row.status !== 'assigned') return null;
 
     const { rows } = await this.db.query(
