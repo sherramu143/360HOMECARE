@@ -20,8 +20,17 @@ export class BookingsService {
       timeSlot: string;
       address: string;
       notes?: string;
-    }
+    },
+    idempotencyKey?: string
   ): Promise<{ booking: BookingRecord; state: Record<string, unknown> }> {
+    if (idempotencyKey) {
+      const cached = await this.repo.findIdempotentResponse(idempotencyKey, actor.sub);
+      if (cached) {
+        const state = await this.state.getState(actor);
+        return { booking: cached, state };
+      }
+    }
+
     const conflict = await this.repo.hasActiveSlotConflict(
       input.technicianId,
       input.dateLabel,
@@ -35,7 +44,7 @@ export class BookingsService {
 
     let booking: BookingRecord;
     try {
-      booking = await this.repo.create(actor.sub, input);
+      booking = await this.repo.create(actor.sub, input, idempotencyKey);
     } catch (err: unknown) {
       const code = (err as { code?: string })?.code;
       if (code === '23505') {

@@ -181,6 +181,14 @@ export class QuotesRepository {
     });
   }
 
+  async findQuoteStatus(quoteId: string): Promise<string | null> {
+    const { rows } = await this.db.query<{ status: string }>(
+      'SELECT status FROM quote_requests WHERE id = $1',
+      [quoteId]
+    );
+    return rows[0]?.status ?? null;
+  }
+
   async findTechnicianById(technicianId: string): Promise<Record<string, unknown> | null> {
     const { rows } = await this.db.query('SELECT * FROM technicians WHERE id = $1', [
       technicianId,

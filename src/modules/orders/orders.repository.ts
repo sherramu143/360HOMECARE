@@ -202,41 +202,93 @@ export class OrdersRepository {
     return rows[0]?.id ?? null;
   }
 
-  async findOrderById(id: string): Promise<{ id: string; businessId: string } | null> {
-    const { rows } = await this.db.query<{ id: string; business_id: string }>(
-      'SELECT id, business_id FROM orders WHERE id = $1',
-      [id]
-    );
+  async findOrderById(
+    id: string
+  ): Promise<{ id: string; businessId: string; status: string } | null> {
+    const { rows } = await this.db.query<{
+      id: string;
+      business_id: string;
+      status: string;
+    }>('SELECT id, business_id, status FROM orders WHERE id = $1', [id]);
     if (!rows[0]) return null;
-    return { id: rows[0].id, businessId: rows[0].business_id };
+    return { id: rows[0].id, businessId: rows[0].business_id, status: rows[0].status };
   }
 
-  async updateOrderStatus(id: string, status: string): Promise<ProductOrder | null> {
-    const { rows } = await this.db.query(
-      `UPDATE orders SET status = $1 WHERE id = $2
-       RETURNING *, (EXTRACT(EPOCH FROM created_at) * 1000)::bigint AS created_at_ms`,
-      [status, id]
-    );
-    const o = rows[0];
-    if (!o) return null;
-    const itemsRes = await this.db.query('SELECT * FROM order_items WHERE order_id = $1', [id]);
-    return {
-      id: String(o.id),
-      businessId: String(o.business_id),
-      businessName: String(o.business_name),
-      address: String(o.address),
-      paymentMethod: String(o.payment_method),
-      subtotal: Number(o.subtotal),
-      deliveryFee: Number(o.delivery_fee),
-      totalAmount: Number(o.total_amount),
-      status: String(o.status),
-      createdAt: Number(o.created_at_ms),
-      items: itemsRes.rows.map((i) => ({
-        productId: String(i.product_id),
-        name: String(i.product_name_snapshot),
-        unitPrice: Number(i.unit_price_snapshot),
-        quantity: Number(i.quantity),
-      })),
-    };
+  async updateOrderStatus(
+    id: string,
+    status: string,
+    actorId?: string,
+    actorRole?: string
+  ): Promise<ProductOrder | null> {
+    return this.db.withTransaction(async (tx) => {
+      const currentRes = await tx.query<{ status: string; user_phone: string }>(
+        'SELECT status, user_phone FROM orders WHERE id = $1',
+        [id]
+      );
+      const current = currentRes.rows[0];
+      if (!current) return null;
+
+      const { rows } = await tx.query(
+        `UPDATE orders SET status = $1 WHERE id = $2
+         RETURNING *, (EXTRACT(EPOCH FROM created_at) * 1000)::bigint AS created_at_ms`,
+        [status, id]
+      );
+      const o = rows[0];
+      if (!o) return null;
+
+      const itemsRes = await tx.query('SELECT * FROM order_items WHERE order_id = $1', [id]);
+
+      // Release reserved stock when cancelling an order
+      if (status === 'cancelled' && current.status !== 'cancelled') {
+        for (const item of itemsRes.rows) {
+          await tx.query('UPDATE products SET stock = stock + $1 WHERE id = $2', [
+            Number(item.quantity),
+            String(item.product_id),
+          ]);
+        }
+      }
+
+      await tx.query(
+        `INSERT INTO order_status_history (id, order_id, from_status, to_status, actor_id, actor_role)
+         VALUES ($1,$2,$3,$4,$5,$6)`,
+        [
+          `osh-${Date.now()}-${Math.floor(Math.random() * 999)}`,
+          id,
+          current.status,
+          status,
+          actorId ?? null,
+          actorRole ?? null,
+        ]
+      );
+      await tx.query(
+        `INSERT INTO notification_outbox (id, event_type, recipient_phone, payload_json)
+         VALUES ($1,$2,$3,$4)`,
+        [
+          `out-${Date.now()}-${Math.floor(Math.random() * 999)}`,
+          `ORDER_${status.toUpperCase()}`,
+          current.user_phone,
+          JSON.stringify({ orderId: id, fromStatus: current.status, toStatus: status }),
+        ]
+      );
+
+      return {
+        id: String(o.id),
+        businessId: String(o.business_id),
+        businessName: String(o.business_name),
+        address: String(o.address),
+        paymentMethod: String(o.payment_method),
+        subtotal: Number(o.subtotal),
+        deliveryFee: Number(o.delivery_fee),
+        totalAmount: Number(o.total_amount),
+        status: String(o.status),
+        createdAt: Number(o.created_at_ms),
+        items: itemsRes.rows.map((i) => ({
+          productId: String(i.product_id),
+          name: String(i.product_name_snapshot),
+          unitPrice: Number(i.unit_price_snapshot),
+          quantity: Number(i.quantity),
+        })),
+      };
+    });
   }
 }

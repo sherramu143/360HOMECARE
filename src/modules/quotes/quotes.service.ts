@@ -1,4 +1,4 @@
-import { ForbiddenError, NotFoundError } from '../../utils/errors.js';
+import { ConflictError, ForbiddenError, NotFoundError } from '../../utils/errors.js';
 import type { AuthUser } from '../../utils/security.js';
 import type { StateService } from '../state/state.service.js';
 import type { QuotesRepository } from './quotes.repository.js';
@@ -23,6 +23,10 @@ export class QuotesService {
   }
 
   async acceptOffer(actor: AuthUser, quoteId: string, offerId: string) {
+    const status = await this.repo.findQuoteStatus(quoteId);
+    if (status && status !== 'open') {
+      throw new ConflictError(`Quote request is already ${status}.`);
+    }
     const booking = await this.repo.acceptOffer(
       quoteId,
       offerId,

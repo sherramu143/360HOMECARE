@@ -68,6 +68,23 @@ export class BookingsRepository {
     return rows[0] ?? null;
   }
 
+  async findIdempotentResponse(
+    idempotencyKey: string,
+    userId: string
+  ): Promise<BookingRecord | null> {
+    const { rows } = await this.db.query<{ response_json: string }>(
+      `SELECT response_json FROM idempotency_keys
+       WHERE idempotency_key = $1 AND user_id = $2 AND scope = 'create_booking'`,
+      [idempotencyKey, userId]
+    );
+    if (!rows[0]) return null;
+    try {
+      return JSON.parse(rows[0].response_json) as BookingRecord;
+    } catch {
+      return null;
+    }
+  }
+
   async create(
     userId: string,
     input: {
@@ -77,7 +94,8 @@ export class BookingsRepository {
       timeSlot: string;
       address: string;
       notes?: string;
-    }
+    },
+    idempotencyKey?: string
   ): Promise<BookingRecord> {
     const { rows: hhRows } = await this.db.query<{ active_plan_id: string | null }>(
       'SELECT active_plan_id FROM user_profiles WHERE user_id = $1',
@@ -110,33 +128,58 @@ export class BookingsRepository {
     const finalPrice = Math.max(0, service.price - discountAmount);
     const id = `BK-${Math.floor(36100 + Math.random() * 899)}`;
 
-    const { rows } = await this.db.query(
-      `INSERT INTO bookings (
-        id, user_id, service_id, service_title, category_id, technician_id, technician_name,
-        technician_phone, date_label, time_slot, address, price, discount_applied,
-        warranty_days, status, booking_type, notes
-      ) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,'confirmed','instant',$15)
-      RETURNING *`,
-      [
-        id,
-        userId,
-        service.id,
-        service.title,
-        service.categoryId,
-        tech.id,
-        tech.name,
-        tech.phone,
-        input.dateLabel,
-        input.timeSlot,
-        input.address.trim(),
-        finalPrice,
-        discountAmount,
-        tech.warrantyDays,
-        input.notes?.trim() || null,
-      ]
-    );
+    return this.db.withTransaction(async (tx) => {
+      const { rows } = await tx.query(
+        `INSERT INTO bookings (
+          id, user_id, service_id, service_title, category_id, technician_id, technician_name,
+          technician_phone, date_label, time_slot, address, price, discount_applied,
+          warranty_days, status, booking_type, notes
+        ) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,'confirmed','instant',$15)
+        RETURNING *`,
+        [
+          id,
+          userId,
+          service.id,
+          service.title,
+          service.categoryId,
+          tech.id,
+          tech.name,
+          tech.phone,
+          input.dateLabel,
+          input.timeSlot,
+          input.address.trim(),
+          finalPrice,
+          discountAmount,
+          tech.warrantyDays,
+          input.notes?.trim() || null,
+        ]
+      );
+      const record = mapBookingRow(rows[0]);
 
-    return mapBookingRow(rows[0]);
+      await tx.query(
+        `INSERT INTO booking_status_history (id, booking_id, from_status, to_status, actor_id, actor_role)
+         VALUES ($1,$2,NULL,'confirmed',$3,'customer')`,
+        [`bsh-${Date.now()}-${Math.floor(Math.random() * 999)}`, id, userId]
+      );
+      await tx.query(
+        `INSERT INTO notification_outbox (id, event_type, recipient_phone, payload_json)
+         VALUES ($1,'BOOKING_CREATED',$2,$3)`,
+        [
+          `out-${Date.now()}-${Math.floor(Math.random() * 999)}`,
+          tech.phone,
+          JSON.stringify({ bookingId: id, technicianId: tech.id, serviceTitle: service.title }),
+        ]
+      );
+      if (idempotencyKey) {
+        await tx.query(
+          `INSERT INTO idempotency_keys (idempotency_key, user_id, scope, response_json)
+           VALUES ($1,$2,'create_booking',$3)
+           ON CONFLICT (idempotency_key) DO NOTHING`,
+          [idempotencyKey, userId, JSON.stringify(record)]
+        );
+      }
+      return record;
+    });
   }
 
   async advanceStatus(id: string): Promise<BookingRecord | null> {
@@ -150,9 +193,25 @@ export class BookingsRepository {
     const nextStatus = flow[idx + 1];
 
     return this.db.withTransaction(async (tx) => {
+      const prevStatus = String(row.status);
       const { rows } = await tx.query(
         'UPDATE bookings SET status = $1 WHERE id = $2 RETURNING *',
         [nextStatus, id]
+      );
+      await tx.query(
+        `INSERT INTO booking_status_history (id, booking_id, from_status, to_status)
+         VALUES ($1,$2,$3,$4)`,
+        [`bsh-${Date.now()}-${Math.floor(Math.random() * 999)}`, id, prevStatus, nextStatus]
+      );
+      await tx.query(
+        `INSERT INTO notification_outbox (id, event_type, recipient_user_id, payload_json)
+         VALUES ($1,$2,$3,$4)`,
+        [
+          `out-${Date.now()}-${Math.floor(Math.random() * 999)}`,
+          `BOOKING_${nextStatus.toUpperCase()}`,
+          row.user_id ? String(row.user_id) : null,
+          JSON.stringify({ bookingId: id, fromStatus: prevStatus, toStatus: nextStatus }),
+        ]
       );
 
       if (nextStatus === 'completed') {

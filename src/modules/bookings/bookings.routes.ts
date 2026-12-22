@@ -10,7 +10,12 @@ export function createBookingsRouter(service: BookingsService): Router {
     '/bookings',
     asyncHandler(async (req, res) => {
       const body = createBookingSchema.parse(req.body);
-      const result = await service.createBooking(req.user!, body);
+      const rawKey = req.header('idempotency-key')?.trim();
+      const result = await service.createBooking(
+        req.user!,
+        body,
+        rawKey && rawKey.length <= 128 ? rawKey : undefined
+      );
       res.status(201).json(result);
     })
   );

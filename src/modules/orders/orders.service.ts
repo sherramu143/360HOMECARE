@@ -38,7 +38,19 @@ export class OrdersService {
         throw new ForbiddenError('Not authorized to update this order');
       }
     }
-    const updated = await this.repo.updateOrderStatus(orderId, status);
+    const allowedTransitions: Record<string, string[]> = {
+      confirmed: ['preparing', 'packed', 'out_for_delivery', 'cancelled'],
+      preparing: ['packed', 'out_for_delivery', 'cancelled'],
+      packed: ['out_for_delivery', 'delivered', 'cancelled'],
+      out_for_delivery: ['delivered', 'cancelled'],
+      delivered: [],
+      cancelled: [],
+    };
+    const allowed = allowedTransitions[orderMeta.status] ?? ['packed', 'out_for_delivery', 'delivered', 'cancelled'];
+    if (status !== orderMeta.status && !allowed.includes(status)) {
+      throw new BadRequestError(`Cannot move order from ${orderMeta.status} to ${status}`);
+    }
+    const updated = await this.repo.updateOrderStatus(orderId, status, actor.sub, actor.role);
     if (!updated) {
       throw new NotFoundError('Order not found');
     }
