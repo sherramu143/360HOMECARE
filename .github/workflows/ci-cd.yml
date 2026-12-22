@@ -99,6 +99,7 @@ jobs:
               \"if [ -f .env ] && [ -f src/db/migrations/002_user_isolation.sql ]; then DB_URL=\$(grep '^DATABASE_URL=' .env | cut -d= -f2-); [ -n \\\"\$DB_URL\\\" ] && psql \\\"\$DB_URL\\\" -f src/db/migrations/002_user_isolation.sql; fi\",
               \"if [ -f .env ] && [ -f src/db/migrations/003_remove_mock_seed_data.sql ]; then DB_URL=\$(grep '^DATABASE_URL=' .env | cut -d= -f2-); [ -n \\\"\$DB_URL\\\" ] && psql \\\"\$DB_URL\\\" -f src/db/migrations/003_remove_mock_seed_data.sql; fi\",
               \"if [ -f .env ] && [ -f src/db/migrations/004_remove_demo_catalog_services.sql ]; then DB_URL=\$(grep '^DATABASE_URL=' .env | cut -d= -f2-); [ -n \\\"\$DB_URL\\\" ] && psql \\\"\$DB_URL\\\" -f src/db/migrations/004_remove_demo_catalog_services.sql; fi\",
+              \"if [ -f .env ] && [ -f src/db/migrations/005_remove_demo_service_groups.sql ]; then DB_URL=\$(grep '^DATABASE_URL=' .env | cut -d= -f2-); [ -n \\\"\$DB_URL\\\" ] && psql \\\"\$DB_URL\\\" -f src/db/migrations/005_remove_demo_service_groups.sql; fi\",
               \"chown -R ubuntu:ubuntu ${APP_DIR}\",
               \"su - ubuntu -c 'cd ${APP_DIR} && (pm2 restart nearby360-api || pm2 start dist/server.js --name nearby360-api)'\",
               \"sleep 3\",
