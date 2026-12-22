@@ -34,6 +34,38 @@ export function createHealthRouter(db?: DbClient): Router {
     });
   });
 
+  router.get('/health/live', (_req, res) => {
+    res.json({
+      status: 'ok',
+      service: 'nearby360-api',
+      timestamp: new Date().toISOString(),
+    });
+  });
+
+  router.get(
+    '/health/ready',
+    asyncHandler(async (_req, res) => {
+      if (!db) {
+        res.status(503).json({ status: 'unavailable', database: 'not_configured' });
+        return;
+      }
+      try {
+        await db.query('SELECT 1');
+        res.json({
+          status: 'ready',
+          database: 'connected',
+          timestamp: new Date().toISOString(),
+        });
+      } catch {
+        res.status(503).json({
+          status: 'unavailable',
+          database: 'disconnected',
+          timestamp: new Date().toISOString(),
+        });
+      }
+    })
+  );
+
   router.get(
     '/catalog',
     asyncHandler(async (_req, res) => {

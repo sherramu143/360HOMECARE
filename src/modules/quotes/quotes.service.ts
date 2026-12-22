@@ -1,4 +1,4 @@
-import { NotFoundError } from '../../utils/errors.js';
+import { ForbiddenError, NotFoundError } from '../../utils/errors.js';
 import type { AuthUser } from '../../utils/security.js';
 import type { StateService } from '../state/state.service.js';
 import type { QuotesRepository } from './quotes.repository.js';
@@ -44,6 +44,18 @@ export class QuotesService {
       note: string;
     }
   ) {
+    if (actor.role !== 'admin') {
+      const tech = await this.repo.findTechnicianById(input.technicianId);
+      if (!tech) throw new NotFoundError('Technician not found');
+      const actorDigits = actor.phone.replace(/\D/g, '').slice(-10);
+      const techDigits = String(tech.phone ?? '').replace(/\D/g, '').slice(-10);
+      if (!actorDigits || actorDigits !== techDigits) {
+        throw new ForbiddenError('Not authorized to submit quotes for this technician.');
+      }
+      if (String(tech.kyc_status) !== 'approved') {
+        throw new ForbiddenError('Technician KYC must be approved before submitting quotes.');
+      }
+    }
     const offer = await this.repo.submitPartnerOffer(quoteId, input);
     if (!offer) throw new NotFoundError('Open quote or technician not found');
     const state = await this.state.getState(actor);

@@ -100,10 +100,12 @@ jobs:
               \"if [ -f .env ] && [ -f src/db/migrations/003_remove_mock_seed_data.sql ]; then DB_URL=\$(grep '^DATABASE_URL=' .env | cut -d= -f2-); [ -n \\\"\$DB_URL\\\" ] && psql \\\"\$DB_URL\\\" -f src/db/migrations/003_remove_mock_seed_data.sql; fi\",
               \"if [ -f .env ] && [ -f src/db/migrations/004_remove_demo_catalog_services.sql ]; then DB_URL=\$(grep '^DATABASE_URL=' .env | cut -d= -f2-); [ -n \\\"\$DB_URL\\\" ] && psql \\\"\$DB_URL\\\" -f src/db/migrations/004_remove_demo_catalog_services.sql; fi\",
               \"if [ -f .env ] && [ -f src/db/migrations/005_remove_demo_service_groups.sql ]; then DB_URL=\$(grep '^DATABASE_URL=' .env | cut -d= -f2-); [ -n \\\"\$DB_URL\\\" ] && psql \\\"\$DB_URL\\\" -f src/db/migrations/005_remove_demo_service_groups.sql; fi\",
+              \"if [ -f .env ] && [ -f src/db/migrations/006_production_hardening.sql ]; then DB_URL=\$(grep '^DATABASE_URL=' .env | cut -d= -f2-); [ -n \\\"\$DB_URL\\\" ] && psql \\\"\$DB_URL\\\" -f src/db/migrations/006_production_hardening.sql; fi\",
               \"chown -R ubuntu:ubuntu ${APP_DIR}\",
               \"su - ubuntu -c 'cd ${APP_DIR} && (pm2 restart nearby360-api || pm2 start dist/server.js --name nearby360-api)'\",
               \"sleep 3\",
-              \"curl -sf http://127.0.0.1:4360/api/health\"
+              \"curl -sf http://127.0.0.1:4360/api/health\",
+              \"curl -sf http://127.0.0.1:4360/api/health/ready\"
             ]" \
             --query "Command.CommandId" \
             --output text)

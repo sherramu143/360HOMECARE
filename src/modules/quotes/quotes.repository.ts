@@ -135,7 +135,15 @@ export class QuotesRepository {
     const bookingId = `BK-${Math.floor(36100 + Math.random() * 899)}`;
 
     return this.db.withTransaction(async (tx) => {
-      await tx.query(`UPDATE quote_requests SET status = 'accepted' WHERE id = $1`, [quoteId]);
+      const lockRes = await tx.query(
+        `UPDATE quote_requests SET status = 'accepted'
+         WHERE id = $1 AND status = 'open'
+         RETURNING id`,
+        [quoteId]
+      );
+      if (lockRes.rows.length === 0) {
+        return null;
+      }
       const { rows } = await tx.query(
         `INSERT INTO bookings (
           id, user_id, service_id, service_title, category_id, technician_id, technician_name,
@@ -159,8 +167,25 @@ export class QuotesRepository {
           `Accepted quote ${quoteId} from ${String(offer.technician_name)}`,
         ]
       );
+      await tx.query(
+        `INSERT INTO notification_outbox (id, event_type, recipient_user_id, recipient_phone, payload_json)
+         VALUES ($1, 'QUOTE_ACCEPTED', $2, $3, $4)`,
+        [
+          `out-${Date.now()}-${Math.floor(Math.random() * 999)}`,
+          String(quote.user_id ?? userId),
+          tech?.phone ?? null,
+          JSON.stringify({ quoteId, offerId, bookingId }),
+        ]
+      );
       return mapBookingRow(rows[0]);
     });
+  }
+
+  async findTechnicianById(technicianId: string): Promise<Record<string, unknown> | null> {
+    const { rows } = await this.db.query('SELECT * FROM technicians WHERE id = $1', [
+      technicianId,
+    ]);
+    return rows[0] ?? null;
   }
 
   async submitPartnerOffer(

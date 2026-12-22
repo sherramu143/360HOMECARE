@@ -1,4 +1,4 @@
-import { BadRequestError, ForbiddenError, NotFoundError } from '../../utils/errors.js';
+import { BadRequestError, ConflictError, ForbiddenError, NotFoundError } from '../../utils/errors.js';
 import type { AuthUser } from '../../utils/security.js';
 import type { AuditService } from '../audit/audit.service.js';
 import type { OrdersRepository } from './orders.repository.js';
@@ -54,10 +54,22 @@ export class OrdersService {
       items: { productId: string; quantity: number }[];
     }
   ) {
-    const order = await this.repo.createOrder({
-      userPhone: actor.phone,
-      ...input,
-    });
+    let order;
+    try {
+      order = await this.repo.createOrder({
+        userPhone: actor.phone,
+        ...input,
+      });
+    } catch (err: unknown) {
+      const code = (err as { code?: string })?.code;
+      if (code === 'MIXED_BUSINESS_CART') {
+        throw new BadRequestError('Please order items from one shop at a time.');
+      }
+      if (code === 'INSUFFICIENT_STOCK') {
+        throw new ConflictError((err as Error).message || 'Insufficient stock for an item in your cart.');
+      }
+      throw err;
+    }
     if (!order) {
       throw new BadRequestError('Invalid product or empty cart');
     }

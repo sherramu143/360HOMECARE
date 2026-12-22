@@ -47,9 +47,15 @@ export class OrdersRepository {
       );
       const prod = rows[0];
       if (!prod) return null;
+      const itemBizId = String(prod.business_id);
+      if (resolvedItems.length > 0 && itemBizId !== businessId) {
+        const err = new Error('Cart items must belong to a single shop.');
+        (err as { code?: string }).code = 'MIXED_BUSINESS_CART';
+        throw err;
+      }
       const unitPrice = Number(prod.price);
       subtotal += unitPrice * item.quantity;
-      businessId = String(prod.business_id);
+      businessId = itemBizId;
       businessName = String(prod.biz_name);
       resolvedItems.push({
         productId: String(prod.id),
@@ -64,6 +70,20 @@ export class OrdersRepository {
     const orderId = `ORD-${Math.floor(10000 + Math.random() * 89999)}`;
 
     return this.db.withTransaction(async (tx) => {
+      for (const ri of resolvedItems) {
+        const dec = await tx.query(
+          `UPDATE products SET stock = stock - $1
+           WHERE id = $2 AND stock >= $1
+           RETURNING id`,
+          [ri.quantity, ri.productId]
+        );
+        if (dec.rows.length === 0) {
+          const err = new Error(`Insufficient stock for ${ri.name}`);
+          (err as { code?: string }).code = 'INSUFFICIENT_STOCK';
+          throw err;
+        }
+      }
+
       const { rows } = await tx.query<{ created_at_ms: string }>(
         `INSERT INTO orders (
           id, user_phone, business_id, business_name, address, payment_method,
@@ -92,6 +112,16 @@ export class OrdersRepository {
           [`${orderId}-${idx}`, orderId, ri.productId, ri.name, ri.unitPrice, ri.quantity]
         );
       }
+
+      await tx.query(
+        `INSERT INTO notification_outbox (id, event_type, recipient_phone, payload_json)
+         VALUES ($1, 'ORDER_CREATED', $2, $3)`,
+        [
+          `out-${Date.now()}-${Math.floor(Math.random() * 999)}`,
+          input.userPhone,
+          JSON.stringify({ orderId, businessId, totalAmount }),
+        ]
+      );
 
       return {
         id: orderId,

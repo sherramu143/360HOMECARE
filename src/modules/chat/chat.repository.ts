@@ -12,6 +12,56 @@ export interface ChatMessage {
 export class ChatRepository {
   constructor(private readonly db: DbClient) {}
 
+  async canAccessPartnerChat(
+    actorUserId: string,
+    actorPhone: string,
+    isAdmin: boolean,
+    partnerId: string
+  ): Promise<boolean> {
+    if (isAdmin) return true;
+    const digits = actorPhone.replace(/\D/g, '').slice(-10);
+
+    // Owning technician
+    const techRes = await this.db.query(
+      `SELECT id FROM technicians
+       WHERE id = $1 AND RIGHT(REGEXP_REPLACE(phone, '\\D', '', 'g'), 10) = $2
+       LIMIT 1`,
+      [partnerId, digits]
+    );
+    if (techRes.rows.length > 0) return true;
+
+    // Owning local business
+    const bizRes = await this.db.query(
+      `SELECT id FROM businesses
+       WHERE id = $1 AND (
+         owner_user_id = $2
+         OR RIGHT(REGEXP_REPLACE(phone, '\\D', '', 'g'), 10) = $3
+       )
+       LIMIT 1`,
+      [partnerId, actorUserId, digits]
+    );
+    if (bizRes.rows.length > 0) return true;
+
+    // Customer with an active or completed booking with this technician
+    const bookingRes = await this.db.query(
+      `SELECT id FROM bookings
+       WHERE user_id = $1 AND technician_id = $2 AND status <> 'cancelled'
+       LIMIT 1`,
+      [actorUserId, partnerId]
+    );
+    if (bookingRes.rows.length > 0) return true;
+
+    // Customer with an order from this business
+    const orderRes = await this.db.query(
+      `SELECT id FROM orders
+       WHERE business_id = $1 AND RIGHT(REGEXP_REPLACE(user_phone, '\\D', '', 'g'), 10) = $2
+         AND status <> 'cancelled'
+       LIMIT 1`,
+      [partnerId, digits]
+    );
+    return orderRes.rows.length > 0;
+  }
+
   async getMessages(partnerId: string): Promise<ChatMessage[]> {
     const { rows } = await this.db.query(
       `SELECT id, partner_id, sender_role, sender_name, body,

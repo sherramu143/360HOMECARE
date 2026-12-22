@@ -9,7 +9,7 @@ export function createChatRouter(service: ChatService): Router {
   router.get(
     '/chat/:partnerId',
     asyncHandler(async (req, res) => {
-      const result = await service.getMessages(String(req.params.partnerId));
+      const result = await service.getMessages(req.user!, String(req.params.partnerId));
       res.json(result);
     })
   );
